@@ -22,36 +22,11 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install SDK packages
-        run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
-
-      - name: Make compileSdk CI-friendly
-        run: |
-          sed -i 's/compileSdk { version = release(36) { minorApiLevel = 1 } }/compileSdk = 36/' app/build.gradle.kts
-          grep -n "compileSdk" app/build.gradle.kts
-
-      - name: Generate debug keystore
-        run: |
-          keytool -genkeypair -v -keystore debug.keystore -storepass android \
-            -keyalias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
-            -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-
       - name: Build debug APK
         run: |
           set -o pipefail
-          ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
-
-      - name: Collect APK
-        if: success()
-        run: |
-          mkdir -p apk
-          cp app/build/outputs/apk/debug/app-debug.apk apk/ExeCore-debug.apk
-          ls -la apk
+          mkdir -p ci
+          bash ci/build.sh 2>&1 | tee ci/build.log
 
       - name: Commit APK and build log
         if: always()
@@ -59,7 +34,6 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           mkdir -p ci apk
-          cp build.log ci/build.log 2>/dev/null || true
           git add ci/build.log 2>/dev/null || true
           git add apk/ExeCore-debug.apk 2>/dev/null || true
           if git diff --cached --quiet; then echo "nothing to commit"; exit 0; fi
