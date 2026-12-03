@@ -908,8 +908,8 @@ class VirtualDisplayServer(
         windows[hwnd]?.progressPos ?: 0
     }
 
-    fun setButtonCheck(hwnd: Int, state: Int) = synchronized(stateLock) {
-        val w = windows[hwnd] ?: return
+    fun setButtonCheck(hwnd: Int, state: Int): Unit = synchronized(stateLock) {
+        val w = windows[hwnd] ?: return@synchronized
         w.checkState = state
         repaintNativeTreeOrControl(w)
         frameRevision++
