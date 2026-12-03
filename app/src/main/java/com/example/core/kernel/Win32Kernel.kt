@@ -1961,6 +1961,9 @@ class Win32Kernel(
                             retVal = if (heap.free(argU(0), argU(2))) 1 else 0
                         }
                         "HeapSize", "RtlSizeHeap" -> { argCount = 3; retVal = heap.sizeOf(argU(0), argU(2)) }
+                        "HeapLock", "HeapUnlock" -> { argCount = 1; retVal = 1 } // single-threaded: lock always succeeds
+                        "HeapWalk" -> { argCount = 2; retVal = 0 } // no heap entries to enumerate
+                        "HeapSummary" -> { argCount = 3; retVal = 0 }
                         "HeapSetInformation" -> { argCount = 4; retVal = 1 }
                         "HeapQueryInformation" -> { argCount = 5; retVal = 1 }
                         "LocalAlloc", "GlobalAlloc" -> {
@@ -2114,6 +2117,10 @@ class Win32Kernel(
                         "LockResource" -> {
                             argCount = 1
                             retVal = resourceHandles[arg(0)]?.dataVa?.toInt() ?: 0
+                        }
+                        "FreeResource" -> {
+                            argCount = 1
+                            retVal = 1 // resources remain mapped for the process lifetime
                         }
                         "SizeofResource" -> {
                             argCount = 2
@@ -6154,6 +6161,10 @@ class Win32Kernel(
             }
 
             family == "oleaut32" -> {
+                fun emitBstr(text: String, outIndex: Int) {
+                    val bstr = allocBstr(text)
+                    if (argU(outIndex) != 0L) memory.writeU32(argU(outIndex), bstr)
+                }
                 when (fn) {
                     "SysAllocString", "Ordinal_2" -> {
                         argCount = 1
@@ -6183,6 +6194,75 @@ class Win32Kernel(
                     "VariantInit", "Ordinal_8", "VariantClear", "Ordinal_9" -> {
                         argCount = 1
                         if (argU(0) != 0L) memory.zeroMemory(argU(0), 16)
+                        retVal = 0
+                    }
+                    "VarBstrFromBool" -> {
+                        argCount = 4
+                        emitBstr(if (arg(0) != 0) "True" else "False", 3)
+                        retVal = 0 // S_OK
+                    }
+                    "VarBstrFromI1" -> {
+                        argCount = 4
+                        emitBstr((arg(0) and 0xFF).toByte().toString(), 3)
+                        retVal = 0
+                    }
+                    "VarBstrFromUI1" -> {
+                        argCount = 4
+                        emitBstr((arg(0) and 0xFF).toString(), 3)
+                        retVal = 0
+                    }
+                    "VarBstrFromI2" -> {
+                        argCount = 4
+                        emitBstr((arg(0) and 0xFFFF).toShort().toString(), 3)
+                        retVal = 0
+                    }
+                    "VarBstrFromUI2" -> {
+                        argCount = 4
+                        emitBstr((arg(0) and 0xFFFF).toString(), 3)
+                        retVal = 0
+                    }
+                    "VarBstrFromI4" -> {
+                        argCount = 4
+                        emitBstr(arg(0).toString(), 3)
+                        retVal = 0
+                    }
+                    "VarBstrFromUI4" -> {
+                        argCount = 4
+                        emitBstr(argU(0).toString(), 3)
+                        retVal = 0
+                    }
+                    "VarBstrFromR4" -> {
+                        argCount = 4
+                        emitBstr(java.lang.Float.intBitsToFloat(arg(0)).toString(), 3)
+                        retVal = 0
+                    }
+                    "VarBstrFromR8" -> {
+                        argCount = 5
+                        val d = java.lang.Double.longBitsToDouble(memory.readU64(espBase + 4L))
+                        emitBstr(d.toString(), 4)
+                        retVal = 0
+                    }
+                    "VarBstrFromDate" -> {
+                        argCount = 5
+                        val d = java.lang.Double.longBitsToDouble(memory.readU64(espBase + 4L))
+                        emitBstr(d.toString(), 4)
+                        retVal = 0
+                    }
+                    "VarBstrFromCy" -> {
+                        argCount = 5
+                        val cy = memory.readU64(espBase + 4L)
+                        emitBstr((cy / 10000.0).toString(), 4)
+                        retVal = 0
+                    }
+                    "VarBstrFromStr" -> {
+                        argCount = 4
+                        val s = if (argU(0) != 0L) memory.readWString(argU(0)) else ""
+                        emitBstr(s, 3)
+                        retVal = 0
+                    }
+                    "VarBstrFromDisp", "VarBstrFromUnknown" -> {
+                        argCount = 4
+                        emitBstr("", 3)
                         retVal = 0
                     }
                     else -> {
@@ -7559,6 +7639,13 @@ class Win32Kernel(
         memory.writeU32(ptr + 28, 0) // nFileSizeHigh
         memory.writeU32(ptr + 32, file.data.size) // nFileSizeLow
         memory.writeWString(ptr + 44, file.displayName.take(259))
+    }
+
+    private fun allocBstr(text: String): Int {
+        val blk = heap.alloc(heap.processHeapHandle, 4 + (text.length + 1) * 2, true)
+        memory.writeU32(blk, text.length * 2)
+        memory.writeWString(blk + 4L, text)
+        return (blk + 4L).toInt()
     }
 
     private fun formatCPrintf(fmt: String, varargBaseAddr: Long): String =
