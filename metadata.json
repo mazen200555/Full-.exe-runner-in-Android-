@@ -1,0 +1,8 @@
+{
+  "name": " BareMetal Architect",
+  "description": "Build a custom operating system from scratch with a simulated CPU, Memory, GPU, kernel, and native .exe execution environment to run windows programs on Android.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

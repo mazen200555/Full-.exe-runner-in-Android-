@@ -1,0 +1,29 @@
+<resources>
+    <string name="app_name">ExeCore</string>
+    <string name="nav_display">Display</string>
+    <string name="nav_cpu">CPU</string>
+    <string name="nav_memory">Memory</string>
+    <string name="nav_kernel">Kernel</string>
+    <string name="nav_studio">Studio</string>
+    <string name="action_load_exe">Open .exe</string>
+    <string name="action_run">Run</string>
+    <string name="action_pause">Pause</string>
+    <string name="action_step">Step</string>
+    <string name="action_reset">Reset</string>
+    <string name="cd_app_emblem">ExeCore x86 Silicon Emblem</string>
+    <string name="cd_run_program">Run executable</string>
+    <string name="cd_pause_program">Pause execution</string>
+    <string name="cd_step_instruction">Step single x86 instruction</string>
+    <string name="cd_reset_vm">Reset virtual machine</string>
+    <string name="cd_open_exe_file">Open .exe binary from device</string>
+    <string name="cd_send_console_input">Send console stdin line</string>
+    <string name="cd_win32_display">Win32 GDI Display Framebuffer</string>
+    <string name="cd_assemble_run">Assemble x86 source to PE32 and run</string>
+    <string name="cd_audio_mixer">Win32 PCM Audio Mixer</string>
+    <string name="cd_send_gui_text">Send text keys to active Win32 window</string>
+    <string name="cd_toggle_right_click">Toggle right mouse button click mode</string>
+    <string name="cd_toggle_gui_keyboard">Toggle Win32 text keyboard bar</string>
+    <string name="action_right_click">RMB</string>
+    <string name="action_keyboard">Keys</string>
+    <string name="placeholder_gui_text">Type text to active window...</string>
+</resources>
