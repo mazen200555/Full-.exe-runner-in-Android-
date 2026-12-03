@@ -934,8 +934,8 @@ class VirtualDisplayServer(
         idx
     }
 
-    fun resetListItems(hwnd: Int) = synchronized(stateLock) {
-        val w = windows[hwnd] ?: return
+    fun resetListItems(hwnd: Int): Unit = synchronized(stateLock) {
+        val w = windows[hwnd] ?: return@synchronized
         w.listItems.clear()
         w.selectedIndex = -1
         repaintNativeTreeOrControl(w)
