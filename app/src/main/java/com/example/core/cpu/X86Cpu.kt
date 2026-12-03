@@ -392,6 +392,46 @@ class X86Cpu(
         return result
     }
 
+    fun invokeStdcall4(
+        funcAddr: Long,
+        arg0: Int,
+        arg1: Int,
+        arg2: Int,
+        arg3: Int,
+        maxSteps: Int = 5_000_000
+    ): Int {
+        if (funcAddr == 0L || cpu.halted) return 0
+        val savedEip = cpu.eip
+        val savedEsp = cpu.esp
+        val savedEbp = cpu.ebp
+        val savedEbx = cpu.ebx
+        val savedEsi = cpu.esi
+        val savedEdi = cpu.edi
+        val savedFlags = cpu.eflags
+        val savedHalted = cpu.halted
+
+        push32(arg3)
+        push32(arg2)
+        push32(arg1)
+        push32(arg0)
+        push32(CALLBACK_SENTINEL_RET.toInt())
+        cpu.eip = funcAddr and 0xFFFFFFFFL
+        runUntilSentinel(maxSteps)
+        val result = cpu.eax
+
+        if (!cpu.halted) {
+            cpu.eip = savedEip
+            cpu.esp = savedEsp
+            cpu.ebp = savedEbp
+            cpu.ebx = savedEbx
+            cpu.esi = savedEsi
+            cpu.edi = savedEdi
+            cpu.eflags = savedFlags
+            cpu.halted = savedHalted
+        }
+        return result
+    }
+
     class UnsupportedOpcodeException(message: String) : RuntimeException(message)
 
     private fun getExecPageForEip(eip: Long): ByteArray {
