@@ -85,6 +85,7 @@ class Win32Kernel(
     private val traceLog = ArrayDeque<SyscallTraceEntry>(300)
     private var traceSeq = 0L
     private var sehDispatchDepth = 0
+    private var lastMessageBoxText: String? = null
 
     private val dllToHModule = HashMap<String, Int>()
     private val hModuleToDll = HashMap<Int, String>()
@@ -507,6 +508,11 @@ class Win32Kernel(
         for (e in entries) {
             appendConsoleText("[TRACE] ${e.dll}!${e.function} ${e.argsSummary} -> ${e.returnHex}\n")
         }
+    }
+
+    private fun recentTraceSummary(count: Int = 10): String {
+        val entries = synchronized(traceLog) { traceLog.toList().takeLast(count) }
+        return entries.joinToString(" <- ") { "${it.dll}!${it.function}" }
     }
 
     fun pushConsoleInputLine(line: String) {
@@ -2385,9 +2391,14 @@ class Win32Kernel(
                                     "[KERNEL] Unhandled exception 0x${Integer.toHexString(arg(0))}\n"
                                 )
                                 cpu.halted = true
-                                cpu.faultMessage =
-                                    "Unhandled exception 0x${Integer.toHexString(arg(0))} " +
-                                    "at EIP=0x${hex32(retAddr)} [last API: kernel32.dll!RaiseException]"
+                                val dialog = lastMessageBoxText
+                                val trace = recentTraceSummary(10)
+                                cpu.faultMessage = buildString {
+                                    append("Unhandled exception 0x${Integer.toHexString(arg(0))}")
+                                    append(" at EIP=0x${hex32(retAddr)}")
+                                    if (!dialog.isNullOrBlank()) append("\nDialog: $dialog")
+                                    if (trace.isNotBlank()) append("\nLast APIs: $trace")
+                                }
                             }
                             returnImmediately = true
                             retVal = 0
@@ -3770,18 +3781,27 @@ class Win32Kernel(
                         val text = if (fn.endsWith("W")) memory.readWString(argU(1)) else memory.readCString(argU(1))
                         val title = if (fn.endsWith("W")) memory.readWString(argU(2)) else memory.readCString(argU(2))
                         val flags = arg(3)
-                        val existingRes = display.messageBoxResult
-                        if (existingRes != null) {
-                            display.messageBoxResult = null
-                            display.pendingMessageBox = null
-                            waitingForMessageBox = false
-                            retVal = existingRes
-                            argsDesc = "\"${title.take(20)}\" -> $existingRes"
+                        if (sehDispatchDepth > 0) {
+                            // A handler invoked synchronously cannot wait for UI input.
+                            // Record the message and auto-dismiss so dispatch can finish.
+                            lastMessageBoxText = "$title: $text"
+                            appendConsoleText("[KERNEL] Nested MessageBox: $title: $text\n")
+                            retVal = 1 // IDOK
+                            argsDesc = "\"${title.take(20)}\" auto-OK"
                         } else {
-                            display.pendingMessageBox = VirtualDisplayServer.ActiveMessageBox(title, text, flags)
-                            waitingForMessageBox = true
-                            returnImmediately = true
-                            return
+                            val existingRes = display.messageBoxResult
+                            if (existingRes != null) {
+                                display.messageBoxResult = null
+                                display.pendingMessageBox = null
+                                waitingForMessageBox = false
+                                retVal = existingRes
+                                argsDesc = "\"${title.take(20)}\" -> $existingRes"
+                            } else {
+                                display.pendingMessageBox = VirtualDisplayServer.ActiveMessageBox(title, text, flags)
+                                waitingForMessageBox = true
+                                returnImmediately = true
+                                return
+                            }
                         }
                     }
                     "LoadStringA", "LoadStringW", "LoadStringBaseExW" -> {
@@ -8151,6 +8171,7 @@ class Win32Kernel(
         val nparams = ctx.arg(2).coerceIn(0, 15)
         val paramsPtr = ctx.argU(3)
         val retAddr = ctx.retAddr
+        lastMessageBoxText = null
         appendConsoleText(
             "[KERNEL] RaiseException code=0x${Integer.toHexString(code)} " +
                 "flags=0x${Integer.toHexString(flags)} params=$nparams\n"
