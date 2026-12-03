@@ -28,7 +28,7 @@ grep -n "compileSdk" app/build.gradle.kts
 
 echo "===== 5. Generate a debug keystore ====="
 keytool -genkeypair -v -keystore debug.keystore -storepass android \
-  -keyalias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
+  -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
   -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
 
 echo "===== 6. Build debug APK ====="
