@@ -500,6 +500,15 @@ class Win32Kernel(
         }
     }
 
+    private fun appendRecentTrace(count: Int = 16) {
+        val entries = synchronized(traceLog) { traceLog.toList().takeLast(count) }
+        if (entries.isEmpty()) return
+        appendConsoleText("[KERNEL] Recent API calls before fault:\n")
+        for (e in entries) {
+            appendConsoleText("[TRACE] ${e.dll}!${e.function} ${e.argsSummary} -> ${e.returnHex}\n")
+        }
+    }
+
     fun pushConsoleInputLine(line: String) {
         val bytes = (line + "\r\n").toByteArray(Charsets.UTF_8)
         for (b in bytes) stdinQueue.add(b)
@@ -2002,6 +2011,34 @@ class Win32Kernel(
                             if (argU(3) != 0L) memory.writeU32(argU(3), old)
                             retVal = 1
                         }
+                        "VirtualQuery", "VirtualQueryEx" -> {
+                            val isEx = fn == "VirtualQueryEx"
+                            argCount = if (isEx) 4 else 3
+                            val queryAddr = argU(if (isEx) 1 else 0)
+                            val buf = argU(if (isEx) 2 else 1)
+                            val len = arg(if (isEx) 3 else 2)
+                            if (buf == 0L || len < 28 || !memory.isMapped(buf)) {
+                                retVal = 0
+                            } else {
+                                val region = memory.getRegionsSnapshot().firstOrNull { r ->
+                                    queryAddr >= r.baseAddress && queryAddr < r.baseAddress + r.size
+                                }
+                                memory.zeroMemory(buf, 28)
+                                memory.writeU32(buf + 0L, queryAddr.toInt()) // BaseAddress
+                                if (region != null) {
+                                    memory.writeU32(buf + 4L, region.baseAddress.toInt()) // AllocationBase
+                                    memory.writeU32(buf + 8L, region.protection) // AllocationProtect
+                                    memory.writeU32(buf + 12L, region.size.toInt()) // RegionSize
+                                    memory.writeU32(buf + 16L, 0x1000) // MEM_COMMIT
+                                    memory.writeU32(buf + 20L, region.protection) // Protect
+                                    memory.writeU32(buf + 24L, 0x20000) // MEM_PRIVATE
+                                } else {
+                                    memory.writeU32(buf + 16L, 0x10000) // MEM_FREE
+                                }
+                                retVal = 28 // sizeof(MEMORY_BASIC_INFORMATION)
+                            }
+                            argsDesc = "addr=0x${hex32(queryAddr)}"
+                        }
                         "GetModuleHandleA", "GetModuleHandleW" -> {
                             argCount = 1
                             val namePtr = argU(0)
@@ -2353,6 +2390,15 @@ class Win32Kernel(
                                     "at EIP=0x${hex32(retAddr)} [last API: kernel32.dll!RaiseException]"
                             }
                             returnImmediately = true
+                            retVal = 0
+                        }
+                        "RtlUnwind" -> {
+                            argCount = 4
+                            appendConsoleText(
+                                "[KERNEL] RtlUnwind targetFrame=0x${hex32(argU(0))} " +
+                                    "targetIp=0x${hex32(argU(1))} record=0x${hex32(argU(2))} " +
+                                    "value=0x${hex32(argU(3))}\n"
+                            )
                             retVal = 0
                         }
                         "OutputDebugStringA", "OutputDebugStringW" -> {
@@ -8153,6 +8199,7 @@ class Win32Kernel(
                 }
                 registration = next // ExceptionContinueSearch
             }
+            appendRecentTrace(16)
             return false
         } finally {
             sehDispatchDepth--

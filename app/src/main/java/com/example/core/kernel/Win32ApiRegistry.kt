@@ -1576,6 +1576,7 @@ object Win32ApiRegistry {
         "EncodePointer" to 1,
         "DecodePointer" to 1,
         "VirtualQuery" to 3,
+        "VirtualQueryEx" to 4,
         "MultiByteToWideChar" to 6,
         "WideCharToMultiByte" to 8,
         "SetUnhandledExceptionFilter" to 1,
