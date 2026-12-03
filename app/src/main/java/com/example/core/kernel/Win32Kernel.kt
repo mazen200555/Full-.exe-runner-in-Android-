@@ -84,6 +84,7 @@ class Win32Kernel(
     private val stdinQueue = ConcurrentLinkedQueue<Byte>()
     private val traceLog = ArrayDeque<SyscallTraceEntry>(300)
     private var traceSeq = 0L
+    private var sehDispatchDepth = 0
 
     private val dllToHModule = HashMap<String, Int>()
     private val hModuleToDll = HashMap<Int, String>()
@@ -2339,6 +2340,21 @@ class Win32Kernel(
                             }
                         }
                         "SetUnhandledExceptionFilter", "UnhandledExceptionFilter" -> { argCount = 1; retVal = 0 }
+                        "RaiseException" -> {
+                            argCount = 4
+                            val handled = dispatchSehException(ctx)
+                            if (!handled) {
+                                appendConsoleText(
+                                    "[KERNEL] Unhandled exception 0x${Integer.toHexString(arg(0))}\n"
+                                )
+                                cpu.halted = true
+                                cpu.faultMessage =
+                                    "Unhandled exception 0x${Integer.toHexString(arg(0))} " +
+                                    "at EIP=0x${hex32(retAddr)} [last API: kernel32.dll!RaiseException]"
+                            }
+                            returnImmediately = true
+                            retVal = 0
+                        }
                         "OutputDebugStringA", "OutputDebugStringW" -> {
                             argCount = 1
                             val s = if (fn.endsWith("W")) memory.readWString(argU(0)) else memory.readCString(argU(0))
@@ -8038,6 +8054,108 @@ class Win32Kernel(
             memory.writeU8(stub, 0xC3)
             stubMap[stub] = ImportedFunction(cleanDll, procName, null, 0, 0L, 0L, stub)
             stub
+        }
+    }
+
+    private fun readGuestPtr(addr: Long): Long =
+        runCatching { memory.readU32(addr).toLong() and 0xFFFFFFFFL }.getOrDefault(0L)
+
+    private fun captureGuestContext(context: Long, cpu: CpuState, eip: Long) {
+        memory.writeU32(context + 0x00L, 0x00010007) // CONTEXT_FULL (x86)
+        memory.writeU32(context + 0x8CL, 0)          // SegGs
+        memory.writeU32(context + 0x90L, cpu.fs)     // SegFs
+        memory.writeU32(context + 0x94L, cpu.es)     // SegEs
+        memory.writeU32(context + 0x98L, cpu.ds)     // SegDs
+        memory.writeU32(context + 0x9CL, cpu.edi)
+        memory.writeU32(context + 0xA0L, cpu.esi)
+        memory.writeU32(context + 0xA4L, cpu.ebx)
+        memory.writeU32(context + 0xA8L, cpu.edx)
+        memory.writeU32(context + 0xACL, cpu.ecx)
+        memory.writeU32(context + 0xB0L, cpu.eax)
+        memory.writeU32(context + 0xB4L, cpu.ebp)
+        memory.writeU32(context + 0xB8L, eip.toInt())
+        memory.writeU32(context + 0xBCL, cpu.cs)
+        memory.writeU32(context + 0xC0L, cpu.eflags)
+        memory.writeU32(context + 0xC4L, cpu.esp)
+        memory.writeU32(context + 0xC8L, cpu.ss)
+    }
+
+    private fun applyGuestContext(context: Long, cpu: CpuState) {
+        cpu.edi = memory.readU32(context + 0x9CL)
+        cpu.esi = memory.readU32(context + 0xA0L)
+        cpu.ebx = memory.readU32(context + 0xA4L)
+        cpu.edx = memory.readU32(context + 0xA8L)
+        cpu.ecx = memory.readU32(context + 0xACL)
+        cpu.eax = memory.readU32(context + 0xB0L)
+        cpu.ebp = memory.readU32(context + 0xB4L)
+        cpu.eip = readGuestPtr(context + 0xB8L)
+        cpu.eflags = memory.readU32(context + 0xC0L)
+        cpu.esp = memory.readU32(context + 0xC4L)
+    }
+
+    /**
+     * Dispatches a software exception through the guest x86 SEH chain (FS:[0]).
+     * Returns true when a handler continued execution (context applied), false when
+     * the exception is unhandled and the process should terminate.
+     */
+    private fun dispatchSehException(ctx: ApiCallContext): Boolean {
+        val cpu = ctx.cpu
+        val code = ctx.arg(0)
+        val flags = ctx.arg(1)
+        val nparams = ctx.arg(2).coerceIn(0, 15)
+        val paramsPtr = ctx.argU(3)
+        val retAddr = ctx.retAddr
+        appendConsoleText(
+            "[KERNEL] RaiseException code=0x${Integer.toHexString(code)} " +
+                "flags=0x${Integer.toHexString(flags)} params=$nparams\n"
+        )
+        val runner = cpuRunner ?: return false
+        if (sehDispatchDepth >= 4) return false
+        sehDispatchDepth++
+        try {
+            val exceptionRecord = heap.alloc(heap.processHeapHandle, 0x50, true)
+            val context = heap.alloc(heap.processHeapHandle, 0x2CC, true)
+            if (exceptionRecord == 0L || context == 0L) return false
+
+            memory.writeU32(exceptionRecord + 0x00L, code)
+            memory.writeU32(exceptionRecord + 0x04L, flags)
+            memory.writeU32(exceptionRecord + 0x08L, 0)
+            memory.writeU32(exceptionRecord + 0x0CL, retAddr.toInt())
+            memory.writeU32(exceptionRecord + 0x10L, nparams)
+            for (i in 0 until nparams) {
+                val p = paramsPtr + i * 4L
+                val v = if (paramsPtr != 0L && memory.isMapped(p)) memory.readU32(p) else 0
+                memory.writeU32(exceptionRecord + 0x14L + i * 4L, v)
+            }
+            captureGuestContext(context, cpu, retAddr)
+
+            var registration = readGuestPtr(cpu.fsBase) // FS:[0] -> EXCEPTION_REGISTRATION_RECORD
+            var guard = 0
+            while (registration != 0L && registration != 0xFFFFFFFFL && guard++ < 32) {
+                val next = readGuestPtr(registration)
+                val handler = readGuestPtr(registration + 4L)
+                if (handler == 0L || handler == 0xFFFFFFFFL || !memory.isMapped(handler)) break
+                appendConsoleText(
+                    "[KERNEL] SEH handler 0x${handler.toString(16)} frame=0x${registration.toString(16)}\n"
+                )
+                val result = runner.invokeStdcall4(
+                    handler,
+                    exceptionRecord.toInt(),
+                    registration.toInt(),
+                    context.toInt(),
+                    0
+                )
+                if (cpu.halted) return true
+                if (result == 0) { // ExceptionContinueExecution
+                    applyGuestContext(context, cpu)
+                    appendConsoleText("[KERNEL] SEH continued at EIP=0x${cpu.eip.toString(16)}\n")
+                    return true
+                }
+                registration = next // ExceptionContinueSearch
+            }
+            return false
+        } finally {
+            sehDispatchDepth--
         }
     }
 
