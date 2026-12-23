@@ -11,7 +11,7 @@ Direct download: https://github.com/mazen200555/Full-.exe-runner-in-Android-/raw
 | Property | Value |
 | --- | --- |
 | Package | `com.aistudio.execore.x86win.tftdww` |
-| Version | 1.0 (debug build, signed) |
+| Version | 1.1 (debug build, signed) |
 | Minimum Android | 7.0 (API 24) |
 | SHA-256 | `e55242ca28b20dae04ded2a48ffc5ee85e987a4f294788a891bf413233d54a62` |
 
