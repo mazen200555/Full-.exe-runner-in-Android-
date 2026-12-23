@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # CI build script for ExeCore.
-# Installs the Android SDK, builds the debug APK, and leaves a full log in ci/build.log.
+# Installs the Android SDK, builds the debug APK into apk/, and updates the version and
+# checksum listed in README.md so they always match the APK.
 set -euo pipefail
 
 export ANDROID_HOME="${HOME}/android-sdk"
 export ANDROID_SDK_ROOT="${ANDROID_HOME}"
-mkdir -p "${ANDROID_HOME}/cmdline-tools" ci
+mkdir -p "${ANDROID_HOME}/cmdline-tools"
 
 echo "===== 1. Download Android cmdline-tools ====="
 curl -fSL --retry 3 -o /tmp/cmdline-tools.zip \
@@ -38,4 +39,9 @@ echo "===== 7. Collect APK ====="
 mkdir -p apk
 cp app/build/outputs/apk/debug/app-debug.apk apk/ExeCore-debug.apk
 ls -la apk/ExeCore-debug.apk
+version=$(python3 -c 'import json; print(json.load(open("app/build/outputs/apk/debug/output-metadata.json"))["elements"][0]["versionName"])')
+sha=$(sha256sum apk/ExeCore-debug.apk | cut -d" " -f1)
+sed -i -e "s/^| Version | .*/| Version | ${version} (debug build, signed) |/" \
+       -e "s/^| SHA-256 | .*/| SHA-256 | \`${sha}\` |/" README.md
+grep -E '^\| (Version|SHA-256) ' README.md
 echo "===== BUILD SUCCESS ====="

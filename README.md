@@ -6,7 +6,7 @@ A small x86 Windows emulator/runner that executes Windows `.exe` programs on And
 
 **[⬇️ Download ExeCore-debug.apk](apk/ExeCore-debug.apk)** (≈ 17 MB)
 
-Direct download: https://github.com/mazen200555/Full-.exe-runner-in-Android-/raw/refs/heads/arena/d859c3cd-full-exe-runner-in-android/apk/ExeCore-debug.apk
+Direct download: https://github.com/mazen200555/Full-.exe-runner-in-Android-/raw/refs/heads/arena/e104d7de-full-exe-runner-in-android/apk/ExeCore-debug.apk
 
 | Property | Value |
 | --- | --- |
@@ -18,7 +18,8 @@ Direct download: https://github.com/mazen200555/Full-.exe-runner-in-Android-/raw
 ### Install
 
 1. Download `ExeCore-debug.apk` on your Android device.
-2. Open the file and allow **Install unknown apps** if prompted.
+2. If an older ExeCore is installed, uninstall it first. Each build is signed with a new debug key, so Android refuses to update in place.
+3. Open the file and allow **Install unknown apps** if prompted.
 
 Or install with adb:
 
@@ -36,7 +37,7 @@ The project is a standard Gradle/Kotlin Android app. Open it in Android Studio (
 
 The output APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
-This repo also contains a GitHub Actions workflow (`.github/workflows/build-apk.yml` + `ci/build.sh`) that builds the APK automatically on every push to the working branch and commits the result to `apk/`.
+This repo also contains a GitHub Actions workflow (`.github/workflows/build-apk.yml` + `ci/build.sh`) that builds the APK, runs the unit tests on every push to an `arena/` branch, and commits the APK to `apk/` if both pass.
 
 ## Project layout
 

@@ -3,7 +3,7 @@ name: Build APK
 on:
   push:
     branches:
-      - arena/d859c3cd-full-exe-runner-in-android
+      - "arena/**"
   workflow_dispatch:
 
 permissions:
@@ -14,28 +14,34 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      # Robolectric needs Java 21 to run tests against SDK 36.
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
 
       - name: Build debug APK
         run: |
           set -o pipefail
-          mkdir -p ci
-          bash ci/build.sh 2>&1 | tee ci/build.log
+          bash ci/build.sh 2>&1 | tee /tmp/build.log
 
-      - name: Commit APK and build log
+      - name: Run unit tests
+        run: |
+          set -o pipefail
+          ./gradlew testDebugUnitTest --no-daemon --continue 2>&1 | tee /tmp/test.log
+
+      - name: Summarize results
         if: always()
+        run: python3 ci/summarize.py
+
+      - name: Commit APK
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          mkdir -p ci apk
-          git add ci/build.log 2>/dev/null || true
-          git add apk/ExeCore-debug.apk 2>/dev/null || true
+          git add apk/ExeCore-debug.apk README.md
           if git diff --cached --quiet; then echo "nothing to commit"; exit 0; fi
           git commit -m "CI: build debug APK [skip ci]"
-          git push origin HEAD:arena/d859c3cd-full-exe-runner-in-android
+          git push origin "HEAD:${GITHUB_REF_NAME}"
